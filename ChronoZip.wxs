@@ -3,7 +3,7 @@
   <Package
       Name="ChronoZip"
       Manufacturer="ChronoZip"
-      Version="1.1.2"
+      Version="1.1.3"
       Language="2052"
       Codepage="936"
       InstallerVersion="500"
@@ -140,13 +140,19 @@
         Id="ShellIntegration"
         Directory="INSTALLFOLDER"
         Guid="{A95BEEE6-D3FA-4C6D-8DF2-8AE7A85E4548}">
-      <RegistryKey Root="HKCU" Key="Software\Classes\*\shell\ChronoZip">
+      <RegistryKey Root="HKCU" Key="Software\Classes\CLSID\{6B75C912-0251-42B3-863C-6B6E6EBDB703}">
+        <RegistryValue Type="string" Value="ChronoZip selection handler" />
+        <RegistryValue Key="LocalServer32" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --shell-drop" />
+      </RegistryKey>
+      <RegistryKey Root="HKCU" Key="Software\Classes\AllFilesystemObjects\shell\ChronoZip">
+        <RegistryValue Name="MultiSelectModel" Type="string" Value="Player" />
         <RegistryValue Name="MUIVerb" Type="string" Value="ChronoZip" KeyPath="yes" />
         <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]app.ico&quot;,0" />
         <RegistryValue Name="SubCommands" Type="string" Value="" />
         <RegistryKey Key="shell\01Pack">
           <RegistryValue Name="MUIVerb" Type="string" Value="压缩…" />
-          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --pack &quot;%1&quot;" />
+          <RegistryValue Name="MultiSelectModel" Type="string" Value="Player" />
+          <RegistryValue Key="DropTarget" Name="CLSID" Type="string" Value="{6B75C912-0251-42B3-863C-6B6E6EBDB703}" />
         </RegistryKey>
         <RegistryKey Key="shell\02Unpack">
           <RegistryValue Name="MUIVerb" Type="string" Value="解压…" />
@@ -157,16 +163,6 @@
           <RegistryValue Name="MUIVerb" Type="string" Value="生成口令或签发授权…" />
           <RegistryValue Name="AppliesTo" Type="string" Value='System.FileExtension:=".ckey"' />
           <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --token &quot;%1&quot;" />
-        </RegistryKey>
-      </RegistryKey>
-
-      <RegistryKey Root="HKCU" Key="Software\Classes\Directory\shell\ChronoZip">
-        <RegistryValue Name="MUIVerb" Type="string" Value="ChronoZip" />
-        <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]app.ico&quot;,0" />
-        <RegistryValue Name="SubCommands" Type="string" Value="" />
-        <RegistryKey Key="shell\01Pack">
-          <RegistryValue Name="MUIVerb" Type="string" Value="压缩…" />
-          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --pack &quot;%1&quot;" />
         </RegistryKey>
       </RegistryKey>
 
@@ -203,6 +199,8 @@
         Directory="INSTALLFOLDER"
         Guid="{29374033-B9A0-4CDE-AD85-AC88949FA4FD}"
         Condition="LEGACY_NSIS_DISPLAY_NAME AND NOT Installed">
+      <RemoveRegistryKey Root="HKCU" Key="Software\Classes\*\shell\ChronoZip" Action="removeOnInstall" />
+      <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Directory\shell\ChronoZip" Action="removeOnInstall" />
       <RemoveFile Id="RemoveLegacyNsisUninstaller" Name="Uninstall.exe" On="install" />
       <RemoveRegistryKey
           Id="RemoveLegacyNsisUninstallRegistration"
@@ -212,8 +210,3 @@
     </Component>
   </Fragment>
 </Wix>
-
-
-
-
-

@@ -26,7 +26,10 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+bool receiveShellSelection(std::vector<Path>& paths);
 
 namespace fs = std::filesystem;
 
@@ -124,7 +127,7 @@ enum class StartupMode {
 
 struct StartupRequest {
     StartupMode mode = StartupMode::None;
-    std::wstring path;
+    std::vector<Path> paths;
 };
 
 StartupRequest ParseStartupRequest() {
@@ -135,38 +138,61 @@ StartupRequest ParseStartupRequest() {
         return request;
     }
 
-    auto setRequest = [&request](StartupMode mode, const std::wstring& path) {
+    std::vector<Path> barePaths;
+    auto setRequest = [&request](StartupMode mode, std::vector<Path> paths) {
         request.mode = mode;
-        request.path = path;
+        request.paths = std::move(paths);
     };
+    auto flushBarePaths = [&]() {
+        if (barePaths.empty()) {
+            return;
+        }
+        if (barePaths.size() > 1) {
+            setRequest(StartupMode::Pack, std::move(barePaths));
+        } else {
+            const std::wstring argument = barePaths.front().wstring();
+            std::wstring extension = fs::path(argument).extension().wstring();
+            std::transform(
+                extension.begin(), extension.end(), extension.begin(),
+                [](wchar_t character) {
+                    return static_cast<wchar_t>(std::towlower(character));
+                });
+            const StartupMode mode =
+                extension == L".czip" ? StartupMode::Unpack :
+                extension == L".ckey" ? StartupMode::Token :
+                StartupMode::Pack;
+            setRequest(mode, std::move(barePaths));
+        }
+        barePaths.clear();
+    };
+
     for (int i = 1; i < argumentCount; ++i) {
         const std::wstring argument = arguments[i];
-        if ((argument == L"--pack" || argument == L"--unpack" ||
-             argument == L"--token") &&
+        if (argument == L"--pack") {
+            flushBarePaths();
+            std::vector<Path> paths;
+            while (i + 1 < argumentCount &&
+                   !std::wstring(arguments[i + 1]).starts_with(L"--")) {
+                paths.emplace_back(arguments[++i]);
+            }
+            setRequest(StartupMode::Pack, std::move(paths));
+            continue;
+        }
+        if ((argument == L"--unpack" || argument == L"--token") &&
             i + 1 < argumentCount) {
+            flushBarePaths();
             const StartupMode mode =
-                argument == L"--pack" ? StartupMode::Pack :
-                argument == L"--unpack" ? StartupMode::Unpack :
-                StartupMode::Token;
-            setRequest(mode, arguments[++i]);
+                argument == L"--unpack" ? StartupMode::Unpack : StartupMode::Token;
+            std::vector<Path> paths{Path(arguments[++i])};
+            setRequest(mode, std::move(paths));
             continue;
         }
         if (argument.starts_with(L"--")) {
             continue;
         }
-
-        std::wstring extension = fs::path(argument).extension().wstring();
-        std::transform(
-            extension.begin(), extension.end(), extension.begin(),
-            [](wchar_t character) {
-                return static_cast<wchar_t>(std::towlower(character));
-            });
-        const StartupMode mode =
-            extension == L".czip" ? StartupMode::Unpack :
-            extension == L".ckey" ? StartupMode::Token :
-            StartupMode::Pack;
-        setRequest(mode, argument);
+        barePaths.emplace_back(argument);
     }
+    flushBarePaths();
     LocalFree(arguments);
     return request;
 }
@@ -329,6 +355,24 @@ fs::path SuggestedArchivePath(const fs::path& source) {
         parent = fs::current_path();
     }
     return UnusedName(parent / (SourceDisplayName(source) + L".czip"));
+}
+
+fs::path SuggestedArchivePath(const std::vector<Path>& sources) {
+    if (sources.size() <= 1) {
+        return SuggestedArchivePath(sources.front());
+    }
+    fs::path parent = sources.front().parent_path();
+    if (parent.empty()) {
+        parent = fs::current_path();
+    }
+    std::wstring folderName = parent.filename().wstring();
+    if (folderName.empty()) {
+        folderName = parent.root_name().wstring();
+    }
+    if (folderName.empty()) {
+        folderName = L"archive";
+    }
+    return UnusedName(parent / (folderName + L".czip"));
 }
 
 bool EnsureParentDirectory(const fs::path& path, std::wstring* error) {
@@ -510,6 +554,49 @@ bool OpenFileDialog(
     return true;
 }
 
+bool OpenFilesDialog(
+    HWND owner,
+    const wchar_t* title,
+    const wchar_t* filter,
+    const fs::path& initial,
+    std::vector<Path>* selected) {
+    std::vector<wchar_t> buffer(1 << 20, L'\0');
+    const std::wstring initialText = initial.wstring();
+    if (!initialText.empty()) {
+        wcsncpy(buffer.data(), initialText.c_str(), buffer.size() - 1);
+    }
+
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrFilter = filter;
+    dialog.lpstrFile = buffer.data();
+    dialog.nMaxFile = static_cast<DWORD>(buffer.size());
+    dialog.lpstrTitle = title;
+    dialog.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST |
+        OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+
+    if (GetOpenFileNameW(&dialog) == FALSE) {
+        return false;
+    }
+    selected->clear();
+    const size_t firstLength = wcslen(buffer.data());
+    if (firstLength + 1 >= buffer.size() || buffer[firstLength + 1] == L'\0') {
+        selected->emplace_back(buffer.data());
+        return true;
+    }
+    const fs::path directory(buffer.data(), buffer.data() + firstLength);
+    size_t position = firstLength + 1;
+    while (position < buffer.size() && buffer[position] != L'\0') {
+        const size_t partLength = wcslen(buffer.data() + position);
+        selected->push_back(
+            directory / fs::path(buffer.data() + position,
+                                 buffer.data() + position + partLength));
+        position += partLength + 1;
+    }
+    return true;
+}
+
 bool SaveFileDialog(
     HWND owner,
     const wchar_t* title,
@@ -587,6 +674,7 @@ public:
             return false;
         }
 
+        DragAcceptFiles(hwnd_, TRUE);
         ShowWindow(hwnd_, showCommand);
         UpdateWindow(hwnd_);
         return true;
@@ -599,15 +687,17 @@ public:
         if (request.mode == StartupMode::Pack) {
             keyTouched_ = false;
             archiveTouched_ = false;
-            SetWindowTextW(
-                GetDlgItem(hwnd_, ID_CREATE_SOURCE), request.path.c_str());
-            UpdateCreateDefaults();
+            SetCreateSources(request.paths);
             SwitchPage(Page::Create);
             return;
         }
+        if (request.paths.empty()) {
+            return;
+        }
+        const std::wstring path = request.paths.front().wstring();
         if (request.mode == StartupMode::Token) {
             SetWindowTextW(
-                GetDlgItem(hwnd_, ID_TOKEN_KEY), request.path.c_str());
+                GetDlgItem(hwnd_, ID_TOKEN_KEY), path.c_str());
             ResetTokenCache();
             SwitchPage(Page::Token);
             OnTokenKeyChanged();
@@ -615,8 +705,8 @@ public:
         }
 
         SetWindowTextW(
-            GetDlgItem(hwnd_, ID_UNPACK_ARCHIVE), request.path.c_str());
-        const fs::path archive(request.path);
+            GetDlgItem(hwnd_, ID_UNPACK_ARCHIVE), path.c_str());
+        const fs::path archive(path);
         fs::path output = archive.parent_path();
         if (output.empty()) {
             std::error_code error;
@@ -833,6 +923,10 @@ private:
     void BrowseCreateSourceFolder();
     void BrowseCreateArchive();
     void BrowseCreateKey();
+    void SetCreateSources(
+        const std::vector<Path>& sources, bool updateDefaults = true);
+    void UpdateSourceLabel();
+    std::vector<Path> CurrentCreateSources() const;
     void UpdateCreateDefaults(bool suggestArchive = true);
     void OnCreateFieldChanged(int id);
     void UpdateCreateSecurityNote();
@@ -900,6 +994,8 @@ private:
     bool keyTouched_ = false;
     bool archiveTouched_ = false;
     bool outputTouched_ = false;
+    bool updatingSourceText_ = false;
+    std::vector<Path> sourcePaths_;
 
     std::wstring cachedKey_;
     int64_t cachedSlot_ = -1;
@@ -921,7 +1017,9 @@ bool MainWindow::InitializeControls() {
     CreateButton(ID_NAV_UNPACK, L"解压文件");
 
     CreateStatic(ID_CREATE_FIRST, L"源文件或文件夹");
-    CreateEdit(ID_CREATE_SOURCE);
+    CreateEdit(
+        ID_CREATE_SOURCE, L"", false,
+        ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL);
     CreateButton(ID_CREATE_SOURCE_FILE, L"选择文件");
     CreateButton(ID_CREATE_SOURCE_FOLDER, L"选择文件夹");
     CreateStatic(ID_CREATE_FIRST + 1, L"压缩包保存位置");
@@ -1140,8 +1238,8 @@ void MainWindow::LayoutCreatePage() {
     PlaceField(
         ID_CREATE_FIRST, ID_CREATE_SOURCE,
         ID_CREATE_SOURCE_FILE, ID_CREATE_SOURCE_FOLDER,
-        y, y + Scale(24), Scale(36), 88, 102);
-    y += Scale(78);
+        y, y + Scale(24), Scale(58), 88, 102);
+    y += Scale(100);
     PlaceField(
         ID_CREATE_FIRST + 1, ID_CREATE_ARCHIVE,
         ID_CREATE_ARCHIVE_BROWSE, 0,
@@ -1572,14 +1670,12 @@ void MainWindow::ShowError(
 }
 
 void MainWindow::UpdateCreateDefaults(bool suggestArchive) {
-    const std::wstring sourceText =
-        Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_SOURCE)));
+    const std::vector<Path> sources = CurrentCreateSources();
     std::wstring archiveText =
         Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_ARCHIVE)));
-    const bool hasSource = !sourceText.empty();
-    const fs::path source(sourceText);
+    const bool hasSource = !sources.empty();
     if (suggestArchive && hasSource && !archiveTouched_) {
-        const fs::path archive = SuggestedArchivePath(source);
+        const fs::path archive = SuggestedArchivePath(sources);
         SetWindowTextW(
             GetDlgItem(hwnd_, ID_CREATE_ARCHIVE), archive.wstring().c_str());
         archiveText = archive.wstring();
@@ -1589,7 +1685,7 @@ void MainWindow::UpdateCreateDefaults(bool suggestArchive) {
         if (!archiveText.empty()) {
             key = DefaultKeyPath(fs::path(archiveText));
         } else if (hasSource) {
-            key = DefaultKeyPath(SuggestedArchivePath(source));
+            key = DefaultKeyPath(SuggestedArchivePath(sources));
         }
         SetWindowTextW(
             GetDlgItem(hwnd_, ID_CREATE_KEY),
@@ -1599,6 +1695,10 @@ void MainWindow::UpdateCreateDefaults(bool suggestArchive) {
 
 void MainWindow::OnCreateFieldChanged(int id) {
     HWND focused = GetFocus();
+    if (id == ID_CREATE_SOURCE && !updatingSourceText_) {
+        sourcePaths_.clear();
+        UpdateSourceLabel();
+    }
     if (id == ID_CREATE_KEY && focused == GetDlgItem(hwnd_, ID_CREATE_KEY)) {
         keyTouched_ = true;
     }
@@ -1639,18 +1739,58 @@ bool MainWindow::SelectedChallengeMode() const {
         GetDlgItem(hwnd_, ID_CREATE_MODE), CB_GETCURSEL, 0, 0) == 1;
 }
 
-void MainWindow::BrowseCreateSourceFile() {
-    fs::path selected;
-    if (!OpenFileDialog(
-            hwnd_, L"选择要压缩的文件",
-            L"所有文件 (*.*)\0*.*\0\0", nullptr,
-            fs::path(GetControlText(GetDlgItem(hwnd_, ID_CREATE_SOURCE))),
-            &selected)) {
-        return;
+std::vector<Path> MainWindow::CurrentCreateSources() const {
+    if (!sourcePaths_.empty()) {
+        return sourcePaths_;
+    }
+    const std::wstring text =
+        Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_SOURCE)));
+    if (text.empty()) {
+        return {};
+    }
+    return {Path(text)};
+}
+
+void MainWindow::UpdateSourceLabel() {
+    std::wstring label = L"源文件或文件夹";
+    if (sourcePaths_.size() > 1) {
+        label += L"（已选 " + std::to_wstring(sourcePaths_.size()) +
+            L" 项，可滚动查看全部路径）";
+    }
+    SetWindowTextW(GetDlgItem(hwnd_, ID_CREATE_FIRST), label.c_str());
+}
+
+void MainWindow::SetCreateSources(
+    const std::vector<Path>& sources, bool updateDefaults) {
+    updatingSourceText_ = true;
+    sourcePaths_ = sources;
+    std::wstring text;
+    for (size_t index = 0; index < sourcePaths_.size(); ++index) {
+        if (index > 0) {
+            text += L"\r\n";
+        }
+        text += sourcePaths_[index].wstring();
     }
     SetWindowTextW(
-        GetDlgItem(hwnd_, ID_CREATE_SOURCE), selected.wstring().c_str());
-    UpdateCreateDefaults();
+        GetDlgItem(hwnd_, ID_CREATE_SOURCE), text.c_str());
+    updatingSourceText_ = false;
+    UpdateSourceLabel();
+    if (updateDefaults) {
+        UpdateCreateDefaults();
+    }
+}
+
+void MainWindow::BrowseCreateSourceFile() {
+    std::vector<Path> selected;
+    const fs::path initial = sourcePaths_.empty()
+        ? fs::path(Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_SOURCE))))
+        : sourcePaths_.front();
+    if (!OpenFilesDialog(
+            hwnd_, L"选择要压缩的文件",
+            L"所有文件 (*.*)\0*.*\0\0", initial, &selected)) {
+        return;
+    }
+    SetCreateSources(selected);
 }
 
 void MainWindow::BrowseCreateSourceFolder() {
@@ -1658,9 +1798,7 @@ void MainWindow::BrowseCreateSourceFolder() {
     if (!BrowseForFolder(hwnd_, L"选择要压缩的文件夹", &selected)) {
         return;
     }
-    SetWindowTextW(
-        GetDlgItem(hwnd_, ID_CREATE_SOURCE), selected.wstring().c_str());
-    UpdateCreateDefaults();
+    SetCreateSources({selected});
 }
 
 void MainWindow::BrowseCreateArchive() {
@@ -1718,21 +1856,23 @@ void MainWindow::StartCreate() {
     if (createBusy_) {
         return;
     }
-    const std::wstring sourceText =
-        Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_SOURCE)));
+    const std::vector<Path> sources = CurrentCreateSources();
     std::wstring archiveText =
         Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_ARCHIVE)));
     std::wstring keyText =
         Trim(GetControlText(GetDlgItem(hwnd_, ID_CREATE_KEY)));
-    if (sourceText.empty()) {
+    if (sources.empty()) {
         ShowError(L"缺少源路径", L"请选择要压缩的文件或文件夹。");
         return;
     }
-    const fs::path source(sourceText);
-    std::error_code sourceError;
-    if (!fs::exists(source, sourceError)) {
-        ShowError(L"源路径不存在", L"请确认源文件或文件夹仍然存在。");
-        return;
+    for (const fs::path& source : sources) {
+        std::error_code sourceError;
+        if (!fs::exists(source, sourceError)) {
+            ShowError(
+                L"源路径不存在",
+                L"请确认源文件或文件夹仍然存在。\n\n" + source.wstring());
+            return;
+        }
     }
     const bool challenge = SelectedChallengeMode();
     int minutes = 5;
@@ -1750,8 +1890,8 @@ void MainWindow::StartCreate() {
     if (archiveText.empty()) {
         SetWindowTextW(
             GetDlgItem(hwnd_, ID_CREATE_ARCHIVE),
-            SuggestedArchivePath(source).wstring().c_str());
-        archiveText = SuggestedArchivePath(source).wstring();
+            SuggestedArchivePath(sources).wstring().c_str());
+        archiveText = SuggestedArchivePath(sources).wstring();
     }
     fs::path archive = WithDefaultExtension(
         fs::path(archiveText), L".czip");
@@ -1796,7 +1936,8 @@ void MainWindow::StartCreate() {
                         static_cast<LPARAM>(WorkKind::Create));
                 }
             };
-            pack(source, archive, key, level, callback, challenge, minutes);
+            packMany(
+                sources, archive, key, level, callback, challenge, minutes);
             result->ok = true;
             result->message = L"压缩包创建完成";
         } catch (const std::exception& error) {
@@ -2668,6 +2809,31 @@ LRESULT MainWindow::WindowProc(
         OnCommand(wParam);
         return 0;
 
+    case WM_DROPFILES: {
+        const HDROP drop = reinterpret_cast<HDROP>(wParam);
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        std::vector<Path> paths;
+        paths.reserve(count);
+        for (UINT index = 0; index < count; ++index) {
+            const UINT length = DragQueryFileW(drop, index, nullptr, 0);
+            if (length == 0) {
+                continue;
+            }
+            std::wstring path(static_cast<size_t>(length) + 1, L'\0');
+            const UINT copied =
+                DragQueryFileW(drop, index, path.data(), length + 1);
+            if (copied > 0) {
+                paths.emplace_back(path.data());
+            }
+        }
+        DragFinish(drop);
+        if (!paths.empty()) {
+            SetCreateSources(paths);
+            SwitchPage(Page::Create);
+        }
+        return 0;
+    }
+
     case WM_TIMER:
         if (wParam == kTokenTimer) {
             UpdateToken();
@@ -2746,6 +2912,26 @@ int WINAPI wWinMain(
 
     const HRESULT comResult = CoInitializeEx(
         nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    bool shellDrop = false;
+    int argumentCount = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+    if (arguments != nullptr) {
+        if (argumentCount > 1 && std::wstring(arguments[1]) == L"--shell-drop") {
+            shellDrop = true;
+        }
+        LocalFree(arguments);
+    }
+    std::vector<Path> shellPaths;
+    if (shellDrop) {
+        if (FAILED(comResult)) {
+            return 1;
+        }
+        if (!receiveShellSelection(shellPaths)) {
+            CoUninitialize();
+            return 0;
+        }
+    }
+
     MainWindow mainWindow(instance);
     if (!mainWindow.Create(showCommand)) {
         MessageBoxW(
@@ -2756,7 +2942,14 @@ int WINAPI wWinMain(
         }
         return 1;
     }
-    mainWindow.ApplyStartupRequest(ParseStartupRequest());
+    StartupRequest startupRequest;
+    if (shellDrop) {
+        startupRequest.mode = StartupMode::Pack;
+        startupRequest.paths = std::move(shellPaths);
+    } else {
+        startupRequest = ParseStartupRequest();
+    }
+    mainWindow.ApplyStartupRequest(startupRequest);
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {

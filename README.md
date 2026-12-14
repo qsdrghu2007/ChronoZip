@@ -2,10 +2,10 @@
 
 ChronoZip 是一个面向 Windows 桌面的离线加密压缩工具，使用自建的 `.czip` 格式保存压缩包，通过时间口令或请求授权两种模式解密。软件不需要联网、服务器或账号，支持把 `.czip` 再次作为普通文件压缩，并提供资源管理器右键菜单。
 
-当前版本为 v1.1.2，发布文件见 [Release v1.1.2](https://github.com/qsdrghu2007/ChronoZip/releases/tag/v1.1.2)：
+当前版本为 v1.1.3，发布文件见 [Release v1.1.3](https://github.com/qsdrghu2007/ChronoZip/releases/tag/v1.1.3)：
 
-- [ChronoZip-Setup.msi](https://github.com/qsdrghu2007/ChronoZip/releases/download/v1.1.2/ChronoZip-Setup.msi)：MSI 安装包，默认配置右键菜单。
-- [ChronoZip.exe](https://github.com/qsdrghu2007/ChronoZip/releases/download/v1.1.2/ChronoZip.exe)：单文件绿色免安装版。
+- [ChronoZip-Setup.msi](https://github.com/qsdrghu2007/ChronoZip/releases/download/v1.1.3/ChronoZip-Setup.msi)：MSI 安装包，默认配置右键菜单。
+- [ChronoZip.exe](https://github.com/qsdrghu2007/ChronoZip/releases/download/v1.1.3/ChronoZip.exe)：单文件绿色免安装版。
 
 > [使用许可](#许可license)　符合条件的封闭非商业使用最多 20 人免费。商用须事先书面授权并另签收入分成协议。
 
@@ -32,6 +32,16 @@ ChronoZip 是一个面向 Windows 桌面的离线加密压缩工具，使用自�
 安装包通常会把 `.czip` 关联到 ChronoZip。如果系统已有其他程序占用 `.czip` 默认打开方式，安装器不会强行覆盖，可通过右键菜单使用。卸载在 Windows 的“设置 → 应用”中完成。
 
 `ChronoZip.exe` 可直接运行，不写入安装目录、开始菜单或右键菜单注册表项。需要右键菜单时使用 MSI 版本。
+
+### 把多项压成一个包
+
+在资源管理器中按住 Ctrl 或 Shift 选中文件和文件夹，右键点击 **ChronoZip → 压缩…**。确认创建窗口中的项目数量后，选择加密模式并创建。一次选择只生成一个 `.czip` 和一份 `.ckey`，解压后各项并列放在新目录里，子目录结构保留。
+
+从旧版升级时请运行新版 MSI，让右键菜单也一起更新。免安装版可以把选中的多项一起拖入 ChronoZip 窗口，也可以在命令行一次传入多个路径。
+
+```powershell
+.\ChronoZip.exe --pack "D:\资料\会议记录.txt" "D:\资料\照片" "D:\资料\原始数据"
+```
 
 ## 两种模式与操作
 
@@ -143,4 +153,3 @@ ChronoZip 使用自定义的 **ChronoZip 非商业与商业收入分成许可 v1
 - 请求会话只存在于内存中。关闭软件、重启软件或重新生成请求码后，之前签发的授权码无法继续使用。
 - 压缩效果和速度取决于文件内容、硬件及 Zstandard 或 LZMA2 的选择。LZMA2 最高压缩通常更慢，并占用更多内存。
 - 压缩只保存目录结构和普通文件内容，不保留时间戳、访问控制列表、备用数据流或符号链接，遇到符号链接会跳过。
-

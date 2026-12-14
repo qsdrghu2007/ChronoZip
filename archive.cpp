@@ -16,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -180,6 +181,36 @@ bool isInside(const fs::path& candidate, const fs::path& directory) {
     }
     return true;
 }
+
+bool samePath(const fs::path& left, const fs::path& right) {
+    const auto& a = left.native();
+    const auto& b = right.native();
+    return CompareStringOrdinal(
+               a.c_str(), static_cast<int>(a.size()),
+               b.c_str(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
+struct OrdinalIgnoreCaseLess {
+    bool operator()(const fs::path& left, const fs::path& right) const {
+        const auto& a = left.native();
+        const auto& b = right.native();
+        return CompareStringOrdinal(
+                   a.c_str(), static_cast<int>(a.size()),
+                   b.c_str(), static_cast<int>(b.size()), TRUE) ==
+               CSTR_LESS_THAN;
+    }
+};
+
+fs::path normalizedAbsolute(const fs::path& path) {
+    std::error_code error;
+    const fs::path absolute = fs::absolute(path, error);
+    if (error) {
+        fail("could not resolve path");
+    }
+    const fs::path resolved = fs::weakly_canonical(absolute, error);
+    return error ? absolute.lexically_normal() : resolved;
+}
+
 Key deriveArchiveKey(const Key& master, const unsigned char* salt) {
     static constexpr std::array<unsigned char, 30> context{
         'C', 'h', 'r', 'o', 'n', 'o', 'Z', 'i', 'p', ' ',
@@ -542,6 +573,27 @@ std::string normalizedRootName(const fs::path& source) {
                            : utf8String(source.filename());
     std::replace(name.begin(), name.end(), '\\', '/');
     return name;
+}
+
+fs::path allocateRootName(const fs::path& source,
+                          std::set<fs::path, OrdinalIgnoreCaseLess>& usedNames) {
+    fs::path base = source.filename();
+    if (base.empty()) {
+        base = L"root";
+    }
+    fs::path candidate = base;
+    for (std::uint64_t index = 2;; ++index) {
+        if (usedNames.insert(candidate).second) {
+            break;
+        }
+        const std::wstring suffix =
+            L" (" + std::to_wstring(index) + L")";
+        candidate = base.has_extension()
+                        ? fs::path(base.stem().wstring() + suffix +
+                                   base.extension().wstring())
+                        : fs::path(base.wstring() + suffix);
+    }
+    return candidate;
 }
 
 std::vector<Entry> collectEntries(const fs::path& source,
@@ -1304,46 +1356,83 @@ Pub readOwner(const Path& archive) {
     return header.publicKey;
 }
 
-void pack(const Path& src, const Path& archive, const Path& keyfile, int level,
-          Progress progress, bool challenge, int minutes) {
+void packMany(const std::vector<Path>& sources, const Path& archive,
+              const Path& keyfile, int level, Progress progress, bool challenge,
+              int minutes) {
     if (level != 0 && level != 1 && level != 3 && level != 6 &&
         level != 15 && level != 99) {
         fail("unsupported compression level");
     }
+    if (sources.empty()) {
+        fail("at least one source is required");
+    }
 
     std::error_code error;
-    const fs::path source = fs::absolute(src);
-    const fs::path output = fs::absolute(archive);
-    const fs::path key = fs::absolute(keyfile);
-    if (!fs::exists(source, error) || error) {
-        fail("source does not exist");
-    }
-    error.clear();
+    const fs::path output = normalizedAbsolute(archive);
+    const fs::path key = normalizedAbsolute(keyfile);
     if (fs::exists(output, error) || error) {
         fail("archive output already exists: " + utf8String(output));
     }
-    if (output == key) {
+    if (samePath(output, key)) {
         fail("archive output and key file must be different paths");
     }
 
-    error.clear();
-    const bool sourceIsDirectory = fs::is_directory(source, error);
-    if (error) {
-        fail("could not inspect source");
-    }
-    if (sourceIsDirectory && isInside(output, source))
-        fail("请把压缩包保存到源文件夹之外。当前路径：" + utf8String(output));
-    if (sourceIsDirectory && isInside(key, source))
-        fail("请把私钥保存到源文件夹之外。当前路径：" + utf8String(key));
-    if (!sourceIsDirectory && output == source) {
-        fail("archive output must differ from the source file");
+    std::vector<fs::path> uniqueSources;
+    uniqueSources.reserve(sources.size());
+    std::set<fs::path, OrdinalIgnoreCaseLess> seenSources;
+    for (const Path& src : sources) {
+        error.clear();
+        const fs::path source = normalizedAbsolute(src);
+        if (!fs::exists(source, error) || error) {
+            fail("source does not exist");
+        }
+        if (!seenSources.insert(source).second) {
+            continue;
+        }
+
+        error.clear();
+        const bool sourceIsDirectory = fs::is_directory(source, error);
+        if (error) {
+            fail("could not inspect source");
+        }
+        if (sourceIsDirectory && isInside(output, source))
+            fail("请把压缩包保存到源文件夹之外。当前路径：" + utf8String(output));
+        if (sourceIsDirectory && isInside(key, source))
+            fail("请把私钥保存到源文件夹之外。当前路径：" + utf8String(key));
+        if (!sourceIsDirectory && samePath(output, source)) {
+            fail("archive output must differ from the source file");
+        }
+        if (!sourceIsDirectory && samePath(key, source)) {
+            fail("private key must differ from the source file");
+        }
+        uniqueSources.push_back(source);
     }
 
     bool outputMayBeOurs = false;
     bool keyCreated = false;
     try {
         std::uint64_t totalBytes = 0;
-        const auto entries = collectEntries(source, totalBytes);
+        std::vector<Entry> entries;
+        std::set<fs::path, OrdinalIgnoreCaseLess> usedRootNames;
+        for (const fs::path& source : uniqueSources) {
+            std::uint64_t sourceBytes = 0;
+            auto sourceEntries = collectEntries(source, sourceBytes);
+            totalBytes += sourceBytes;
+
+            const std::string oldRoot = normalizedRootName(source);
+            const std::string newRoot =
+                utf8String(allocateRootName(source, usedRootNames));
+            for (Entry& entry : sourceEntries) {
+                if (entry.archivePath == oldRoot) {
+                    entry.archivePath = newRoot;
+                } else if (entry.archivePath.size() > oldRoot.size() &&
+                           entry.archivePath.compare(0, oldRoot.size(), oldRoot) == 0 &&
+                           entry.archivePath[oldRoot.size()] == '/') {
+                    entry.archivePath.replace(0, oldRoot.size(), newRoot);
+                }
+                entries.push_back(std::move(entry));
+            }
+        }
         report(progress, 0);
 
         Pub publicKey{};
@@ -1384,6 +1473,11 @@ void pack(const Path& src, const Path& archive, const Path& keyfile, int level,
         }
         throw;
     }
+}
+
+void pack(const Path& src, const Path& archive, const Path& keyfile, int level,
+          Progress progress, bool challenge, int minutes) {
+    packMany({src}, archive, keyfile, level, progress, challenge, minutes);
 }
 
 void unpack(const Path& archive, const Path& destNewFolder,
