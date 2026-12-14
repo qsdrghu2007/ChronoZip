@@ -1,0 +1,17 @@
+/build/
+/out/
+/cmake-build-*/
+/.vs/
+*.ckey
+*.czip
+*.exe
+*.msi
+*.obj
+*.o
+*.a
+*.wixpdb
+*.log
+*.pdb
+*.zip
+*.tmp
+/installer.nsi

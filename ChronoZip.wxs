@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="ChronoZip"
+      Manufacturer="ChronoZip"
+      Version="1.1.2"
+      Language="2052"
+      Codepage="936"
+      InstallerVersion="500"
+      Compressed="yes"
+      Scope="perUser"
+      UpgradeCode="{77A825C0-D5D2-4BA7-87C2-C23EACECAB54}">
+
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 ChronoZip。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon" SourceFile="app.ico" />
+
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <Property Id="CZIP_DEFAULT_HKCU" Secure="yes">
+      <RegistrySearch
+          Id="SearchCzipDefaultHKCU"
+          Root="HKCU"
+          Key="Software\Classes\.czip"
+          Type="raw" />
+    </Property>
+    <Property Id="CZIP_DEFAULT_HKLM32" Secure="yes">
+      <RegistrySearch
+          Id="SearchCzipDefaultHKLM32"
+          Root="HKLM"
+          Key="Software\Classes\.czip"
+          Type="raw"
+          Bitness="always32" />
+    </Property>
+    <Property Id="CZIP_DEFAULT_HKLM64" Secure="yes">
+      <RegistrySearch
+          Id="SearchCzipDefaultHKLM64"
+          Root="HKLM"
+          Key="Software\Classes\.czip"
+          Type="raw"
+          Bitness="always64" />
+    </Property>
+
+    <Property Id="LEGACY_NSIS_DISPLAY_NAME" Secure="yes">
+      <RegistrySearch
+          Id="SearchLegacyNsisDisplayName"
+          Root="HKCU"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\ChronoZip"
+          Name="DisplayName"
+          Type="raw" />
+    </Property>
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch
+          Id="SearchLegacyNsisInstallLocation"
+          Root="HKCU"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\ChronoZip"
+          Name="InstallLocation"
+          Type="raw" />
+    </Property>
+
+    <Launch
+        Condition="NOT LEGACY_NSIS_DISPLAY_NAME OR INSTALLFOLDER"
+        Message="检测到无法安全原位升级的旧版 ChronoZip。请先在“设置 &gt; 应用”中卸载旧版，再运行此安装程序。" />
+
+    <Feature Id="Complete" Title="ChronoZip" Level="1">
+      <ComponentRef Id="ApplicationFiles" />
+      <ComponentRef Id="LicenseFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="ShellIntegration" />
+      <ComponentRef Id="CzipDefaultAssociation" />
+      <ComponentRef Id="LegacyNsisCleanup" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="ChronoZip">
+          <Directory Id="LICENSEFOLDER" Name="licenses" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <Component
+        Id="ApplicationFiles"
+        Directory="INSTALLFOLDER"
+        Guid="{CD43334A-0C9F-4FD2-8B08-01E66DA4B9CC}">
+      <File Id="ChronoZipExe" Source="ChronoZip.exe" KeyPath="yes" />
+      <File Id="ProjectLicense" Source="LICENSE" />
+      <File Id="ChronoZipIcon" Source="app.ico" />
+    </Component>
+  </Fragment>
+
+  <Fragment>
+    <Component
+        Id="LicenseFiles"
+        Directory="LICENSEFOLDER"
+        Guid="{4F848F93-6FBF-4541-B7E3-D8488F8EC8C7}">
+      <File Id="LicenseProject" Source="licenses\CHRONOZIP-SOURCE-AVAILABLE.md" />
+      <File Id="LicenseCommunity" Source="licenses\COMMUNITY-PERMISSION.md" />
+      <File Id="LicenseBlst" Source="licenses\blst.txt" KeyPath="yes" />
+      <File Id="LicenseLiblzma" Source="licenses\liblzma.txt" />
+      <File Id="LicenseOpenSSL" Source="licenses\OpenSSL.txt" />
+      <File Id="LicenseZstd" Source="licenses\Zstd.txt" />
+    </Component>
+  </Fragment>
+
+  <Fragment>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component
+          Id="StartMenuShortcut"
+          Guid="{F6625C76-1F7A-4908-AE8E-07B1B35061EF}">
+        <Shortcut
+            Id="ChronoZipStartMenuShortcut"
+            Name="ChronoZip"
+            Target="[INSTALLFOLDER]ChronoZip.exe"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="AppIcon"
+            IconIndex="0"
+            Advertise="no" />
+        <RegistryValue
+            Id="StartMenuShortcutKeyPath"
+            Root="HKCU"
+            Key="Software\ChronoZip\Installer"
+            Name="StartMenuShortcut"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <Component
+        Id="ShellIntegration"
+        Directory="INSTALLFOLDER"
+        Guid="{A95BEEE6-D3FA-4C6D-8DF2-8AE7A85E4548}">
+      <RegistryKey Root="HKCU" Key="Software\Classes\*\shell\ChronoZip">
+        <RegistryValue Name="MUIVerb" Type="string" Value="ChronoZip" KeyPath="yes" />
+        <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]app.ico&quot;,0" />
+        <RegistryValue Name="SubCommands" Type="string" Value="" />
+        <RegistryKey Key="shell\01Pack">
+          <RegistryValue Name="MUIVerb" Type="string" Value="压缩…" />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --pack &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Key="shell\02Unpack">
+          <RegistryValue Name="MUIVerb" Type="string" Value="解压…" />
+          <RegistryValue Name="AppliesTo" Type="string" Value='System.FileExtension:=".czip"' />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --unpack &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Key="shell\03Token">
+          <RegistryValue Name="MUIVerb" Type="string" Value="生成口令或签发授权…" />
+          <RegistryValue Name="AppliesTo" Type="string" Value='System.FileExtension:=".ckey"' />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --token &quot;%1&quot;" />
+        </RegistryKey>
+      </RegistryKey>
+
+      <RegistryKey Root="HKCU" Key="Software\Classes\Directory\shell\ChronoZip">
+        <RegistryValue Name="MUIVerb" Type="string" Value="ChronoZip" />
+        <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLFOLDER]app.ico&quot;,0" />
+        <RegistryValue Name="SubCommands" Type="string" Value="" />
+        <RegistryKey Key="shell\01Pack">
+          <RegistryValue Name="MUIVerb" Type="string" Value="压缩…" />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --pack &quot;%1&quot;" />
+        </RegistryKey>
+      </RegistryKey>
+
+      <RegistryKey Root="HKCU" Key="Software\Classes\ChronoZip.czip">
+        <RegistryValue Type="string" Value="ChronoZip 压缩包" />
+        <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]app.ico&quot;,0" />
+        <RegistryValue
+            Key="shell\open\command"
+            Type="string"
+            Value="&quot;[INSTALLFOLDER]ChronoZip.exe&quot; --unpack &quot;%1&quot;" />
+      </RegistryKey>
+
+      <RegistryKey Root="HKCU" Key="Software\Classes\.czip\OpenWithProgids">
+        <RegistryValue Name="ChronoZip.czip" Type="string" Value="" />
+      </RegistryKey>
+    </Component>
+
+    <Component
+        Id="CzipDefaultAssociation"
+        Directory="INSTALLFOLDER"
+        Guid="{9F7EC794-D3B6-4DDE-9D2B-43356AFEBA92}"
+        Condition='(NOT CZIP_DEFAULT_HKCU OR CZIP_DEFAULT_HKCU = "ChronoZip.czip") AND (NOT CZIP_DEFAULT_HKLM32 OR CZIP_DEFAULT_HKLM32 = "ChronoZip.czip") AND (NOT CZIP_DEFAULT_HKLM64 OR CZIP_DEFAULT_HKLM64 = "ChronoZip.czip")'>
+      <RegistryValue
+          Id="CzipDefaultAssociationValue"
+          Root="HKCU"
+          Key="Software\Classes\.czip"
+          Type="string"
+          Value="ChronoZip.czip"
+          KeyPath="yes" />
+    </Component>
+
+    <Component
+        Id="LegacyNsisCleanup"
+        Directory="INSTALLFOLDER"
+        Guid="{29374033-B9A0-4CDE-AD85-AC88949FA4FD}"
+        Condition="LEGACY_NSIS_DISPLAY_NAME AND NOT Installed">
+      <RemoveFile Id="RemoveLegacyNsisUninstaller" Name="Uninstall.exe" On="install" />
+      <RemoveRegistryKey
+          Id="RemoveLegacyNsisUninstallRegistration"
+          Root="HKCU"
+          Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\ChronoZip"
+          Action="removeOnInstall" />
+    </Component>
+  </Fragment>
+</Wix>
+
+
+
+
+

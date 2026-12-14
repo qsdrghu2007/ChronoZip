@@ -1,0 +1,11 @@
+#include <windows.h>
+
+1 RT_MANIFEST "app.manifest"
+101 ICON "app.ico"
+201 RCDATA "LICENSE"
+202 RCDATA "licenses/CHRONOZIP-SOURCE-AVAILABLE.md"
+203 RCDATA "licenses/COMMUNITY-PERMISSION.md"
+204 RCDATA "licenses/blst.txt"
+205 RCDATA "licenses/OpenSSL.txt"
+206 RCDATA "licenses/Zstd.txt"
+207 RCDATA "licenses/liblzma.txt"

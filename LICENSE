@@ -1,0 +1,19 @@
+ChronoZip 非商业与商业收入分成许可 v1.0
+Copyright (c) 2026 ChronoZip contributors
+
+本许可适用于随附本声明的 ChronoZip 代码、程序、文档和项目自有资源。
+源代码可供查阅。本项目采用自定义许可，未按 MIT、AGPL 或其他
+OSI 认可的开源许可证授权。
+
+完整条款由以下文件共同组成，请随软件一并保留。
+  licenses/CHRONOZIP-SOURCE-AVAILABLE.md
+  licenses/COMMUNITY-PERMISSION.md
+
+封闭、非商业、非组织生产用途且合计不超过 20 名获准用户，
+符合社区许可全部条件时可免费使用。商业使用须事先取得版权人书面同意，
+并另行签订包含收入分成条款的书面协议。其他超出社区许可的非商业使用
+须事先取得书面授权。下载、付款、提交 Issue 或询价均不自动取得授权。
+
+第三方组件仍按各自的许可提供，许可文本见 licenses/ 下的 .txt 文件。
+在适用法律允许的范围内，软件按现状提供，不提供担保。
+项目及授权联系渠道：https://github.com/qsdrghu2007/ChronoZip
